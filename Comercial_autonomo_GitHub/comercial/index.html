@@ -208,7 +208,7 @@ textarea{resize:vertical}
     </div>
 
     <div class="campo" id="campoCores" hidden>
-      <span class="rot">Cores da sua logo</span>
+      <span class="rot">Cores da logo</span>
       <div id="paleta"></div>
       <p class="ajuda" id="paletaAjuda"></p>
     </div>
@@ -1694,7 +1694,7 @@ const PPM = (() => {
     folha: { molduraX: 172.6291, molduraYBase: 238.9354, coresX: 281.2751, coresY: 200.2377,
              coresTam: 22.004, coresRgb: [0.2157, 0.2039, 0.2078] },
     // detecção automática de cores
-    auto: { pesoL: 0.5, unirAbaixoDe: 20, areaMinima: 0.03, raioAberturaFrac: 0.006, mesmaFamilia: 30 },
+    auto: { pesoL: 0.5, unirAbaixoDe: 20, areaMinima: 0.03, areaMinimaDistinta: 0.008, corDistinta: 25, raioAberturaFrac: 0.006, mesmaFamilia: 30 },
   };
   const MM = 72 / 25.4;
   const TRAB = 2400;          // lado máximo da imagem de trabalho (px)
@@ -1962,10 +1962,53 @@ const PPM = (() => {
       const ab = dilatar(erodir(m, w, h, r), w, h, r); let s = 0; for (let i = 0; i < N; i++) s += ab[i]; return s;
     });
     const tot = sobra.reduce((a, b) => a + b, 0) || 1;
-    let reais = grupos.map((g, i) => ({ ...g, corpo: sobra[i] / tot })).filter(g => g.corpo >= A.areaMinima);
+    const comCorpo = grupos.map((g, i) => ({ ...g, corpo: sobra[i] / tot }));
+    let reais = comCorpo.filter(g => g.corpo >= A.areaMinima);
+    // cor com pouca área, mas claramente diferente das maiores (ex.: folhas verdes numa logo dourada), também conta
+    for (const g of comCorpo.slice().sort((a, b) => b.corpo - a.corpo)) {
+      if (reais.includes(g) || g.corpo < A.areaMinimaDistinta) continue;
+      if (reais.every(k => dist3(k.c, g.c) >= A.corDistinta)) reais.push({ ...g, distinta: true });
+    }
     if (!reais.length) reais = [grupos.slice().sort((a, b) => b.p - a.p)[0]];
     reais.sort((a, b) => b.corpo - a.corpo);
-    const rotulo = rotular(sep, fg, inter, atribuir, reais.map(g => g.c));
+    // cor pequena e distinta: só leva os pixels bem próximos dela; bordas e reflexos ficam com a cor principal mais próxima
+    const fortes = reais.map((g, i) => (g.distinta ? -1 : i)).filter(i => i >= 0);
+    const raioCor = reais.map(g => (g.distinta ? 0.65 * Math.min(...fortes.map(j => dist3(g.c, reais[j].c))) : Infinity));
+    const atribuirFinal = (cs) => {
+      const lb = atribuir(cs);
+      if (!reais.some(g => g.distinta) || cs.length !== reais.length) return lb;
+      for (let i = 0; i < N; i++) {
+        const l = lb[i]; if (l < 0 || !reais[l].distinta) continue;
+        const v = [wl[i * 3], wl[i * 3 + 1], wl[i * 3 + 2]];
+        if (dist3(v, cs[l]) <= raioCor[l]) continue;
+        let b = fortes[0], bd = Infinity; for (const j of fortes) { const d = dist3(v, cs[j]); if (d < bd) { bd = d; b = j; } }
+        lb[i] = b;
+      }
+      return lb;
+    };
+    const rotulo = rotular(sep, fg, inter, atribuirFinal, reais.map(g => g.c));
+    // limpeza: pontinhos soltos da cor pequena (bordas e reflexos das letras) voltam para a cor principal mais próxima
+    const areaPonto = Math.max(4, r * r * 3);
+    reais.forEach((g, c) => {
+      if (!g.distinta) return;
+      const m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = rotulo[i] === c ? 1 : 0;
+      const { rotulo: comp, areas } = componentes(m, w, h);
+      for (let i = 0; i < N; i++) if (m[i] && areas[comp[i]] < areaPonto) {
+        const v = [wl[i * 3], wl[i * 3 + 1], wl[i * 3 + 2]];
+        let b = fortes[0], bd = Infinity; for (const j of fortes) { const d = dist3(v, reais[j].c); if (d < bd) { bd = d; b = j; } }
+        rotulo[i] = b;
+      }
+      // furinhos da cor principal dentro da cor pequena (reflexos dentro das folhas) passam para a cor pequena
+      const o = new Uint8Array(N); for (let i = 0; i < N; i++) o[i] = rotulo[i] >= 0 && rotulo[i] !== c ? 1 : 0;
+      const { rotulo: co, areas: ao } = componentes(o, w, h), cercado = new Uint8Array(ao.length).fill(1);
+      for (let i = 0; i < N; i++) if (o[i]) {
+        const k = co[i]; if (ao[k] >= areaPonto) { cercado[k] = 0; continue; }
+        const x = i % w, y = (i / w) | 0;
+        for (const q of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+          if (q < 0 || (!o[q] && rotulo[q] !== c)) cercado[k] = 0;
+      }
+      for (let i = 0; i < N; i++) if (o[i] && cercado[co[i]]) rotulo[i] = c;
+    });
     // cor real (mediana) e área de cada cor encontrada
     const paleta = reais.map((g, c) => {
       const R = [], G = [], B = []; let n = 0;
@@ -2640,7 +2683,7 @@ const PPM = (() => {
   function emailOk() { const v = $("email").value.trim(); return !v || /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(v); }
   function atualizarBotoes() {
     const corOrig = $("corOriginal").checked;
-    const faltaCor = corOrig && estado.paleta && estado.paleta.length > MAXC && !selecaoCores().length;
+    const faltaCor = corOrig && estado.paleta && estado.paleta.length > 1 && !selecaoCores().length;
     $("btnModelos").disabled = !(estado.img && $("cliente").value.trim() && contatoOk() && emailOk()) || faltaCor;
     const temModelos = !!estado.aprovBytes;
     $("passo2").classList.toggle("inativo", !temModelos);
@@ -2682,14 +2725,15 @@ const PPM = (() => {
   drop.addEventListener("drop", e => receberArquivo(e.dataTransfer.files[0]));
   ["cliente", "contato", "email"].forEach(id => $(id).addEventListener("input", () => { atualizarBotoes(); if (estado.img && !estado.aprovBytes) status($("st1"), dicaBotao(), ""); }));
 
-  /* ---------- cores: escolha só aparece quando a logo tem mais de 4 */
+  /* ---------- cores: com 2 ou mais cores na logo, o vendedor escolhe quais (de 1 a 4) vão para o papel */
   const MAXC = 4;
   function mostrarPaleta() {
-    const pal = estado.paleta, mais = pal && pal.length > MAXC;
+    const pal = estado.paleta, mais = pal && pal.length > 1, lim = pal ? Math.min(MAXC, pal.length) : MAXC;
     estado.destinoManual = {};
     $("campoCores").hidden = !mais || !$("corOriginal").checked;
     if (!mais) { $("paleta").innerHTML = ""; return; }
-    $("paleta").innerHTML = `<div class="paleta-cab">A sua logo tem ${pal.length} cores e a impressão aceita até ${MAXC}. Escolha as ${MAXC} que vão para o papel: as outras partes da logo saem na cor escolhida mais parecida.</div>
+    $("paleta").innerHTML = `<div class="paleta-cab">${pal.length > MAXC ? `A logo tem ${pal.length} cores e a impressão aceita até ${MAXC}. Escolha de 1 a ${MAXC} cores para o papel` : `A logo tem ${pal.length} cores. Escolha quantas vão para o papel (de 1 a ${pal.length})`}: as partes da logo nas cores desmarcadas saem na cor escolhida mais parecida. Cada cor a partir da 2ª tem adicional na primeira compra.</div>
+      <div class="row-cores" style="font-size:.9rem;margin:8px 0"><button type="button" class="link" id="coresTodas">Usar ${pal.length > MAXC ? "as " + MAXC + " principais" : "as " + pal.length + " cores"}</button> · <button type="button" class="link" id="coresUma">Só 1 cor (a principal)</button></div>
       <div class="paleta-grade">` + pal.map((c, i) => `
         <div class="cor-chip">
           <label for="corSel${i}">
@@ -2700,12 +2744,15 @@ const PPM = (() => {
           <select id="dest${i}" aria-label="Cor que vai no lugar da cor ${i + 1}" hidden></select>
         </div>`).join("") + `</div>`;
     document.querySelectorAll("input[name=corSel]").forEach(cb => cb.addEventListener("change", () => { invalidar(); atualizarPaleta(); }));
+    const marcar = (n) => { document.querySelectorAll("input[name=corSel]").forEach(cb => { cb.checked = +cb.value < n; }); estado.destinoManual = {}; invalidar(); atualizarPaleta(); };
+    $("coresTodas").addEventListener("click", () => marcar(lim));
+    $("coresUma").addEventListener("click", () => marcar(1));
     pal.forEach((_, i) => $("dest" + i).addEventListener("change", e => { estado.destinoManual[i] = +e.target.value; invalidar(); atualizarPaleta(); }));
     atualizarPaleta();
   }
   function selecaoCores() {
     const pal = estado.paleta; if (!pal) return [];
-    if (pal.length <= MAXC) return pal.map((_, i) => i);
+    if (pal.length <= 1) return pal.map((_, i) => i);
     return [...document.querySelectorAll("input[name=corSel]:checked")].map(cb => +cb.value);
   }
   function destinoCores(sel) {
@@ -2714,8 +2761,8 @@ const PPM = (() => {
     return d;
   }
   function atualizarPaleta() {
-    const pal = estado.paleta; if (!pal || pal.length <= MAXC) return;
-    const sel = selecaoCores(), cheio = sel.length >= MAXC, dest = destinoCores(sel);
+    const pal = estado.paleta; if (!pal || pal.length <= 1) return;
+    const lim = Math.min(MAXC, pal.length), sel = selecaoCores(), cheio = sel.length >= MAXC, dest = destinoCores(sel);
     document.querySelectorAll("input[name=corSel]").forEach(cb => { cb.disabled = !cb.checked && cheio; });
     pal.forEach((c, i) => {
       const s = $("dest" + i), fora = !sel.includes(i);
@@ -2724,7 +2771,7 @@ const PPM = (() => {
       s.innerHTML = sel.map(j => `<option value="${j}">Sai na cor ${j + 1}</option>`).join("");
       s.value = String(dest[i]);
     });
-    $("paletaAjuda").textContent = !sel.length ? "Marque pelo menos uma cor." : `${sel.length} de ${MAXC} cores escolhidas.`;
+    $("paletaAjuda").textContent = !sel.length ? "Marque pelo menos uma cor." : `${sel.length === 1 ? "1 cor escolhida" : sel.length + " cores escolhidas"} (máximo ${lim}). O papel sai em ${sel.length === 1 ? "1 cor" : sel.length + " cores"}.`;
     atualizarBotoes();
   }
 
@@ -2740,7 +2787,7 @@ const PPM = (() => {
     const c = corEscolhida();
     $("corEscolha").hidden = c.modo !== "outra";
     $("amostraOutra").style.background = $("corValor").value;
-    $("campoCores").hidden = c.modo !== "original" || !(estado.paleta && estado.paleta.length > MAXC);
+    $("campoCores").hidden = c.modo !== "original" || !(estado.paleta && estado.paleta.length > 1);
     invalidar(); atualizarBotoes();
   }
   document.querySelectorAll("input[name=corImp]").forEach(r => r.addEventListener("change", atualizarCor));
