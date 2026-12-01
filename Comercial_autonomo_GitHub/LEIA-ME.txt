@@ -1,0 +1,23 @@
+Papel Personalizado PPM - Comercial — versão autônoma (sem o Claude)
+
+1) PUBLICAR NO GITHUB (repositório grupoi9adailton-cmyk/simulador-ppm)
+   - No GitHub, abra o repositório simulador-ppm > Add file > Upload files.
+   - Arraste a PASTA "comercial" (com o index.html dentro) e clique em Commit changes.
+   - Em 1 a 2 minutos a página fica em:
+     https://grupoi9adailton-cmyk.github.io/simulador-ppm/comercial/
+   - O módulo do cliente continua no mesmo endereço de antes (nada nele muda).
+
+2) ENVIO AUTOMÁTICO POR E-MAIL (opcional, recomendado)
+   Sem este passo, o botão "Enviar Modelo Aprovado" abre o compartilhamento do celular/computador
+   (WhatsApp ou e-mail com o PDF anexado) ou baixa o PDF com o WhatsApp e o e-mail do Renan prontos.
+   Para o e-mail sair sozinho para o Renan:
+   - Entre em script.google.com com a conta da PPM que vai enviar os e-mails > Novo projeto.
+   - Apague o conteúdo e cole o arquivo apps-script/EnvioModeloAprovado.gs. Salve com o nome
+     "Envio Modelo Aprovado - Comercial".
+   - Escolha a função testeAutorizar > Executar > autorize. Chega um e-mail de teste para você.
+   - Implantar > Nova implantação > tipo "App da Web" > Executar como: Eu > Quem pode acessar: Qualquer pessoa > Implantar.
+   - Copie a URL do App da Web (termina em /exec) e mande para o Claude, que gera o index.html de novo
+     com o envio automático ligado (basta subir o arquivo novo no GitHub).
+
+3) PENDENTE
+   - WhatsApp do Renan: enquanto não for informado, o vendedor escolhe o Renan na lista de contatos.
