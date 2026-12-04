@@ -1707,6 +1707,24 @@ const PPM = (() => {
     x = f(x); y = f(y); z = f(z);
     out[o] = 116 * y - 16; out[o + 1] = 500 * (x - y); out[o + 2] = 200 * (y - z);
   }
+  /* papel branco: o branco da arte não aparece na impressão, então vira preto (só o branco; as demais cores ficam) */
+  const PRETO = [0, 0, 0];
+  function ehBranco(rgb) {
+    const o = new Float32Array(3); rgb2lab(Math.round(rgb[0]), Math.round(rgb[1]), Math.round(rgb[2]), o, 0);
+    return o[0] >= 92 && Math.hypot(o[1], o[2]) < 8;
+  }
+  function corImprimivel(rgb) { return ehBranco(rgb) ? PRETO.slice() : rgb; }
+  function corrigirBranco(camadas, avisos) {
+    let trocou = false; const out = [];
+    for (const c of camadas) {
+      if (ehBranco(c.rgb)) { c.rgb = PRETO.slice(); c.deBranco = true; trocou = true; }
+      const igual = out.find(o => o.rgb.every((v, k) => v === c.rgb[k]));
+      if (igual) { for (let i = 0; i < c.inten.length; i++) if (c.inten[i] > igual.inten[i]) igual.inten[i] = c.inten[i]; }
+      else out.push(c);
+    }
+    if (trocou) avisos.push("Arte com fundo escuro: as partes brancas foram trocadas por preto, porque o papel é branco.");
+    return out;
+  }
   function mediana(arr) {
     const a = Float32Array.from(arr).sort(); return a.length ? a[a.length >> 1] : 0;
   }
@@ -2015,7 +2033,8 @@ const PPM = (() => {
   function paletaArte(sep, larguraMini = 150) {
     const an = analisarCores(sep), { w, h } = sep, N = w * h;
     const f = Math.min(1, larguraMini / w), W = Math.max(1, Math.round(w * f)), H = Math.max(1, Math.round(h * f));
-    return an.paleta.map((p, c) => {
+    return an.paleta.map((p0, c) => {
+      const p = { ...p0, rgb: corImprimivel(p0.rgb) };
       const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
       const ctx = cv.getContext("2d"), id = ctx.createImageData(w, h);
       for (let i = 0; i < N; i++) {
@@ -2027,7 +2046,7 @@ const PPM = (() => {
       ctx.putImageData(id, 0, 0);
       const mini = document.createElement("canvas"); mini.width = W; mini.height = H;
       const mc = mini.getContext("2d"); mc.imageSmoothingQuality = "high"; mc.drawImage(cv, 0, 0, W, H);
-      return { rgb: p.rgb, pct: p.pct, mini: mini.toDataURL("image/png") };
+      return { rgb: p.rgb, original: p0.rgb, deBranco: p.rgb !== p0.rgb, pct: p.pct, mini: mini.toDataURL("image/png") };
     });
   }
 
@@ -2059,8 +2078,9 @@ const PPM = (() => {
         const cor = R.length ? [mediana(R), mediana(G), mediana(B)].map(v => Math.round(v)) : an.paleta[c].rgb;
         return { rgb: cor, inten };
       }).filter(c => c.inten.some(v => v > 0.5));
-      camadas.sort((a, b) => cont(b.inten) - cont(a.inten));
-      return { camadas, distintas, avisos };
+      const camadasOk = corrigirBranco(camadas, avisos);
+      camadasOk.sort((a, b) => cont(b.inten) - cont(a.inten));
+      return { camadas: camadasOk, distintas, avisos };
     } else if (pedido === "auto") {
       finais = reais.slice(0, CFG.maxCores);
       if (distintas > CFG.maxCores) avisos.push(`A arte tem ${distintas} cores distintas. O limite é ${CFG.maxCores}: as cores menores foram unidas às mais próximas. Revise a prova.`);
@@ -2087,8 +2107,9 @@ const PPM = (() => {
       if (!R.length) for (let i = 0; i < N; i++) if (lbF[i] === c) { R.push(rgb[i * 3]); G.push(rgb[i * 3 + 1]); B.push(rgb[i * 3 + 2]); }
       return { rgb: [mediana(R), mediana(G), mediana(B)].map(v => Math.round(v)), inten };
     }).filter(c => c && c.inten.some(v => v > 0.5));
-    camadas.sort((a, b) => cont(b.inten) - cont(a.inten));
-    return { camadas, distintas, avisos };
+    const camadasOk = corrigirBranco(camadas, avisos);
+    camadasOk.sort((a, b) => cont(b.inten) - cont(a.inten));
+    return { camadas: camadasOk, distintas, avisos };
   }
   const cont = a => { let s = 0; for (const v of a) if (v > 0.5) s++; return s; };
 
